@@ -9,7 +9,6 @@
 #define CHILD "/bin/termdemo"     // no shell yet: the program this terminal runs
 #define MAXC 160                  // most columns and rows the grid holds (a window is at most 480 x 300 pixels: 80 x 37 cells at scale 1)
 #define MAXR 80
-#define PAD 2                     // pixels around the grid
 #define DEF_FG TRTOS_GFX_RGB(255, 255, 255)
 #define DEF_BG TRTOS_GFX_RGB(12, 14, 22)
 #define CARET TRTOS_GFX_RGB(240, 200, 60)
@@ -24,7 +23,7 @@ static uint8_t cur_attr;
 static uint32_t cur_fg, cur_bg;
 
 static int mfd = -1, child, exited, focused = 1;
-static int W, H, s = 1, cw, chh;                      // window size, text scale, cell size in pixels
+static int W, H, s = 1, cw, chh, ox, oy;              // window size, text scale, cell size, where the grid starts (it is centred), all in pixels
 static uint32_t px[TRTOS_WM_MAX_PX];
 static struct trtos_gfx_surface surf;
 static uint32_t sent[4096], now[4096];                // hash of each row: as the WM has it, as just drawn
@@ -239,7 +238,7 @@ static void draw(void) {
             struct cell *k = &grid[r][c];
             uint32_t f = k->fg ? k->fg : DEF_FG, b = k->bg ? k->bg : DEF_BG;
             if (k->attr & A_REV) { uint32_t t = f; f = b; b = t; }
-            int x = PAD + c * cw, y = PAD + r * chh;
+            int x = ox + c * cw, y = oy + r * chh;
             if (b != DEF_BG) trtos_gfx_fill(&surf, x, y, cw, chh, b);
             if (k->ch > ' ') {
                 char t[2] = {(char)k->ch, 0};
@@ -249,7 +248,7 @@ static void draw(void) {
             if (k->attr & A_UL) trtos_gfx_fill(&surf, x, y + 7 * s, cw, s, f);
         }
     if (cursor_on && !exited && cx < cols && cy < rows) {
-        int x = PAD + cx * cw, y = PAD + cy * chh;
+        int x = ox + cx * cw, y = oy + cy * chh;
         if (focused) {                                                // a block, the character under it drawn dark
             struct cell *k = &grid[cy][cx];
             trtos_gfx_fill(&surf, x, y, cw - s, chh - s, CARET);
@@ -309,11 +308,13 @@ static int configure(const struct trtos_wm_msg *m) {
     W = m->a;
     H = m->b;
     s = m->c > 0 ? (int)m->c : 2;
-    while (s > 1 && (W - 2 * PAD) / (6 * s) < 80) s--;                 // the biggest text that still gives 80 columns
+    while (s > 1 && W / (6 * s) < 80) s--;                 // the biggest text that still gives 80 columns
     cw = 6 * s;
     chh = 8 * s;
-    cols = clamp((W - 2 * PAD) / cw, 1, MAXC);
-    rows = clamp((H - 2 * PAD) / chh, 1, MAXR);
+    cols = clamp(W / cw, 1, MAXC);
+    rows = clamp(H / chh, 1, MAXR);
+    ox = (W - cols * cw) / 2;
+    oy = (H - rows * chh) / 2;
     surf = (struct trtos_gfx_surface){px, W, H};
     for (int r = 0; r < MAXR; r++)                                     // nothing outside the new size survives a later growth
         for (int c = 0; c < MAXC; c++) if (r >= rows || c >= cols) grid[r][c] = (struct cell){' ', 0, 0, 0};
